@@ -297,6 +297,7 @@ async function initLine(){
   renderChips();
   render();
   saveCart();
+  if (new URLSearchParams(location.search).get("cart")) $("cartBar").click();
 })();
 </script>
 </body>
