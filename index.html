@@ -110,6 +110,7 @@ let current = null;
 
 // 範例資料（尚未設定 Google 試算表時顯示）
 let cat = "全部";
+let loadError = false;
 function ph(text, color){
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"><rect width="600" height="600" fill="${color}"/><text x="300" y="320" font-size="48" text-anchor="middle" fill="#fff" font-family="sans-serif">${text}</text></svg>`;
   return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
@@ -122,7 +123,7 @@ const demo = [
 
 // 1) 從 Google 試算表讀取商品（試算表需「發布到網路」或共用為知道連結者可檢視）
 async function loadSheet(){
-  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(SHEET_NAME)}`;
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(SHEET_NAME)}`;
   const text = await (await fetch(url)).text();
   const json = JSON.parse(text.substring(text.indexOf("{"), text.lastIndexOf("}") + 1));
   const cols = json.table.cols.map(c => c.label.trim());
@@ -153,7 +154,7 @@ function render(){
     b.onclick = () => openModal(i);
     grid.append(b);
   });
-  $("msg").style.display = products.length ? "none" : "block";
+  $("msg").style.display = (products.length && !loadError) ? "none" : "block";
 }
 
 // 3) 商品視窗：開啟 / 關閉
@@ -288,11 +289,14 @@ async function initLine(){
 (async function(){
   initLine();
   try{
+    if (!SHEET_ID){ loadError = true; $("msg").textContent = "尚未設定 SHEET_ID，目前顯示範例商品。"; }
     products = SHEET_ID ? await loadSheet() : demo;
+    if (SHEET_ID && !products.length) throw new Error("試算表沒有資料，請確認欄位名稱與工作表名稱");
   }catch(e){
     console.error(e);
     products = demo;
-    $("msg").textContent = "無法讀取試算表，先顯示範例商品。";
+    loadError = true;
+    $("msg").textContent = "無法讀取試算表（" + e.message + "），先顯示範例商品。";
   }
   renderChips();
   render();
