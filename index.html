@@ -50,6 +50,7 @@ main{padding-bottom:80px}
 .qty button{width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:18px;cursor:pointer}
 .fld{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .fld input{flex:1;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit}
+.lb{flex-basis:100%;font-size:.85rem;color:var(--sub);margin:4px 0 -4px}
 .sum{display:flex;justify-content:space-between;font-weight:700;padding:14px 0}
 </style>
 </head>
@@ -89,7 +90,13 @@ main{padding-bottom:80px}
     <div class="body">
       <h2>購物車</h2>
       <div id="cartList"></div>
-      <div class="fld"><input id="fName" placeholder="收件人姓名（必填）"><input id="fTel" type="tel" placeholder="電話（必填）"><input id="fAddr" style="flex-basis:100%" placeholder="收件地址（必填）"></div>
+      <div class="fld">
+        <input id="fOwner" placeholder="業主（必填）"><input id="fTax" inputmode="numeric" maxlength="8" placeholder="統編（選填）">
+        <input id="fEvent" style="flex-basis:100%" placeholder="交貨/活動名稱（必填）">
+        <input id="fPlace" style="flex-basis:100%" placeholder="交貨/活動地點（必填）">
+        <input id="fName" placeholder="聯絡人（必填）"><input id="fTel" type="tel" placeholder="聯絡電話（必填）">
+        <label class="lb" for="fDate">交貨/活動日期（必填）</label><input id="fDate" type="date" style="flex-basis:100%">
+      </div>
       <div class="sum"><span>合計</span><span id="cartSum"></span></div>
       <div class="row">
         <button class="btn line" id="checkout">傳送訂單到 LINE</button>
@@ -101,7 +108,7 @@ main{padding-bottom:80px}
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script>
 /* ====== 只需要改這三個設定 ====== */
-const ORDER_API = "https://script.google.com/macros/s/AKfycbxbc_dnAE9uOCzRYJnnfCsc3BC88grWTgBYQLFN6c0_GZ7YqqHDGtt7EypeZUs3sRvi/exec";             // Apps Script 網頁應用程式網址（結尾 /exec）
+const ORDER_API = "https://script.google.com/macros/s/AKfycbwmW93fCVudxILJNJvOqmpGw9sPDzmVmhoxZSw5Y-pJyk_A-gDoprTy-k1xF0IPKblt/exec";             // Apps Script 網頁應用程式網址（結尾 /exec）
 const SHEET_ID = "13HGwi3YWRoxV286g6E-ftT74iiA7cQJkOyoatEX4Oyc";            // Google 試算表 ID（網址中 /d/ 與 /edit 之間那段）
 const SHEET_NAME = "商品";       // 工作表名稱；欄位：id,name,price,image,link,desc
 const OA_ID = "@748zgjhm";   // LINE 官方帳號 Basic ID（含 @）
@@ -246,7 +253,7 @@ function renderCart(){
 }
 $("addCart").onclick = () => {
   const f = cart.find(c => c.name === current.name);
-  f ? f.qty++ : cart.push({name: current.name, price: current.price, qty: 1});
+  f ? f.qty++ : cart.push({name: current.name, price: current.price, qty: 1, category: current.category || "", unit: current.unit || "個"});
   saveCart(); closeModal();
 };
 $("cartBar").onclick = () => { renderCart(); $("cartModal").classList.add("open"); };
@@ -256,19 +263,22 @@ $("cartModal").onclick = e => { if(e.target === $("cartModal")) closeModal(); };
 // 送出訂單：LINE 內用 sendMessages 傳到目前聊天室；其他環境開啟官方帳號聊天並帶入訂單文字
 $("checkout").onclick = async () => {
   if (!cart.length) return;
-  const nm = $("fName").value.trim(), tel = $("fTel").value.trim(), addr = $("fAddr").value.trim();
-  if (!nm || !tel || !addr){ alert("請填寫收件人姓名、電話與收件地址"); return; }
+  const v = id => $(id).value.trim();
+  const owner = v("fOwner"), tax = v("fTax"), event = v("fEvent"), place = v("fPlace"), nm = v("fName"), tel = v("fTel"), date = $("fDate").value;
+  if (!owner || !event || !place || !nm || !tel || !date){ alert("請填寫業主、交貨/活動名稱、地點、聯絡人、聯絡電話與日期（統編可不填）"); return; }
+  if (tax && !/^\d{8}$/.test(tax)){ alert("統編需為 8 碼數字"); return; }
   const items = cart.map(c => `${c.name} x${c.qty}　${c.price}`).join("\n");
+  const lines = cart.map(c => ({category: c.category || "", name: c.name, unit: c.unit || "", qty: c.qty, price: num(c.price)}));
   const btn = $("checkout"); btn.disabled = true;
   let id = "";
   try{
     if (ORDER_API){
-      const r = await (await fetch(ORDER_API, {method:"POST", body: JSON.stringify({action:"order", lineName, userId: lineUserId, name:nm, phone:tel, address:addr, items, total: total()})})).json();
+      const r = await (await fetch(ORDER_API, {method:"POST", body: JSON.stringify({action:"order", lineName, userId: lineUserId, owner, taxId: tax, event, name:nm, phone:tel, address:place, date, items, lines, total: total()})})).json();
       if (!r.ok) throw new Error("order failed");
       id = r.id;
     }
   }catch(e){ console.error(e); alert("訂單送出失敗，請稍後再試"); btn.disabled = false; return; }
-  const text = "【訂單】" + (id ? " " + id : "") + "\nLINE 名稱：" + (lineName || "（未取得）") + "\n收件人：" + nm + "\n電話：" + tel + "\n地址：" + addr + "\n" + items + "\n合計：NT$ " + total();
+  const text = "【訂單】" + (id ? " " + id : "") + "\nLINE 名稱：" + (lineName || "（未取得）") + "\n業主：" + owner + (tax ? "\n統編：" + tax : "") + "\n交貨/活動名稱：" + event + "\n交貨/活動地點：" + place + "\n聯絡人：" + nm + "　聯絡電話：" + tel + "\n日期：" + date + "\n" + items + "\n合計：NT$ " + total();
   cart = []; saveCart(); btn.disabled = false;
   try{
     if (window.liff && liff.isInClient && liff.isInClient()){
