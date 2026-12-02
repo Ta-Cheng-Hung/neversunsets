@@ -11,7 +11,8 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans TC",system-ui,sans-serif;line-height:1.5}
 .wrap{max-width:820px;margin:auto;padding:16px}
-h1{font-size:1.2rem;margin:0 0 12px}
+h1{font-size:1.2rem;margin:0}
+.hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
 input,button{font:inherit}
 input{padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
 button{cursor:pointer}
@@ -38,7 +39,7 @@ button{cursor:pointer}
 </head>
 <body>
 <div class="wrap">
-  <h1>訂單管理</h1>
+  <div class="hd"><h1>訂單管理</h1><button class="chip" id="closeWin">✕ 關閉</button></div>
   <div id="login" class="bar"><input id="api" placeholder="Apps Script 網址（只需輸入一次）" hidden style="flex-basis:100%"><input id="key" type="password" placeholder="管理密碼"><button class="chip" id="go">登入</button></div>
   <div id="app" hidden>
     <div class="bar" id="chips"></div>
@@ -46,7 +47,9 @@ button{cursor:pointer}
   </div>
   <div class="hint" id="msg"></div>
 </div>
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script>
+const ADMIN_LIFF_ID = "";   // 管理後台專用 LIFF ID（LINE Developers 建立，Endpoint 指向本頁）
 const API = "https://script.google.com/macros/s/AKfycbxbc_dnAE9uOCzRYJnnfCsc3BC88grWTgBYQLFN6c0_GZ7YqqHDGtt7EypeZUs3sRvi/exec";   // 可留空：第一次開啟時在頁面上輸入網址即可，不必改程式
 </script>
 <script>
@@ -158,6 +161,11 @@ function stats(box){
   panel(box, "熱銷商品（件數）", top(pm, v => v + " 件"));
   panel(box, "客戶消費排行", top(cm, v => "$" + N(v)));
 }
+$("closeWin").onclick = () => {
+  try{ if (window.liff && liff.isInClient()){ liff.closeWindow(); return; } }catch(e){}
+  window.close(); setTimeout(() => { $("msg").textContent = "請按左上角 ✕ 或返回鍵回到 LINE"; }, 300);
+};
+(async () => { if (ADMIN_LIFF_ID && window.liff){ try{ await liff.init({liffId: ADMIN_LIFF_ID}); }catch(e){ console.error("LIFF 初始化失敗", e); } } })();
 $("go").onclick = async () => {
   if (!apiUrl){ apiUrl = $("api").value.trim(); try{ localStorage.setItem("api", apiUrl); }catch(e){} }
   key = $("key").value; sessionStorage.setItem("k", key);
