@@ -27,6 +27,13 @@ button{cursor:pointer}
 .st button{flex:1;min-width:90px;padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--sub)}
 .st button.done{background:var(--ok);border-color:var(--ok);color:#fff}
 .hint{color:var(--sub);padding:20px 0;text-align:center}
+.kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-bottom:12px}
+.k{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+.k b{display:block;font-size:1.2rem;color:var(--brand)}.k span{font-size:.8rem;color:var(--sub)}
+.r{display:grid;grid-template-columns:90px 1fr 84px;gap:8px;align-items:center;font-size:.85rem;margin:6px 0}
+.r span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tr{background:var(--line);border-radius:4px;height:10px}.tr i{display:block;height:100%;background:var(--brand);border-radius:4px}
+.r em{font-style:normal;text-align:right}
 </style>
 </head>
 <body>
@@ -47,7 +54,7 @@ let apiUrl = API || localStorage.getItem("api") || "";
 const $ = id => document.getElementById(id);
 const FIELDS = [["接單","待接單","已接單"],["繳費","未繳費","已繳費"],["出貨","未出貨","已出貨"]];
 const FILTERS = ["全部","待接單","未繳費","未出貨","已完成"];
-let key = sessionStorage.getItem("k") || "", orders = [], flt = "全部";
+let key = sessionStorage.getItem("k") || "", orders = [], flt = "全部", tab = "訂單", per = "本月";
 
 async function call(body){
   const r = await fetch(apiUrl, {method:"POST", body: JSON.stringify({...body, key})});
@@ -67,10 +74,13 @@ function chips(){
   const box = $("chips"); box.innerHTML = "";
   FILTERS.forEach(f => {
     const b = document.createElement("button");
-    b.className = "chip"; b.textContent = f; b.setAttribute("aria-pressed", f === flt);
-    b.onclick = () => { flt = f; chips(); render(); };
+    b.className = "chip"; b.textContent = f; b.setAttribute("aria-pressed", tab === "訂單" && f === flt);
+    b.onclick = () => { flt = f; tab = "訂單"; chips(); render(); };
     box.append(b);
   });
+  const sb = document.createElement("button");
+  sb.className = "chip"; sb.textContent = "📊 統計"; sb.setAttribute("aria-pressed", tab === "統計");
+  sb.onclick = () => { tab = "統計"; chips(); render(); }; box.append(sb);
   const r = document.createElement("button");
   r.className = "chip"; r.textContent = "重新整理"; r.onclick = load; box.append(r);
 }
@@ -83,6 +93,7 @@ function pass(o){
 }
 function render(){
   const box = $("list"); box.innerHTML = "";
+  if (tab === "統計") return stats(box);
   const rows = orders.filter(pass);
   if (!rows.length){ box.innerHTML = '<div class="hint">沒有訂單</div>'; return; }
   rows.forEach(o => {
@@ -110,6 +121,42 @@ function render(){
     });
     box.append(d);
   });
+}
+function el(t, c, x){ const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; }
+const N = n => Math.round(n).toLocaleString();
+function panel(box, title, items){
+  const p = box.appendChild(el("div", "o")); p.append(el("div", "top", title));
+  if (!items.length) p.append(el("div", "hint", "沒有資料"));
+  const max = Math.max(1, ...items.map(i => i[1]));
+  items.forEach(([l, v, t]) => {
+    const r = el("div", "r"), tr = el("div", "tr"), f = el("i");
+    f.style.width = (v / max * 100) + "%"; tr.append(f);
+    r.append(el("span", "", l), tr, el("em", "", t)); p.append(r);
+  });
+}
+function stats(box){
+  const t = new Date(Date.now() + 288e5).toISOString();   // 台北時間
+  const day = t.slice(5,7) + "/" + t.slice(8,10), mon = t.slice(5,7) + "/";
+  const rows = orders.filter(o => per === "今日" ? o["時間"].startsWith(day) : per === "本月" ? o["時間"].startsWith(mon) : true);
+  const sum = a => a.reduce((s, o) => s + (Number(o["金額"]) || 0), 0);
+  const total = sum(rows), paid = sum(rows.filter(o => o["繳費"] === "已繳費"));
+  const bar = box.appendChild(el("div", "bar"));
+  ["今日","本月","全部"].forEach(p => { const b = el("button", "chip", p); b.setAttribute("aria-pressed", p === per); b.onclick = () => { per = p; render(); }; bar.append(b); });
+  const g = box.appendChild(el("div", "kpi"));
+  [["訂單數", rows.length], ["營業額", "$" + N(total)], ["已收款", "$" + N(paid)], ["未收款", "$" + N(total - paid)],
+   ["平均客單", "$" + N(rows.length ? total / rows.length : 0)], ["待接單", rows.filter(o => o["接單"] === "待接單").length],
+   ["未出貨", rows.filter(o => o["出貨"] === "未出貨").length]].forEach(([k, v]) => { const c = el("div", "k"); c.append(el("b", "", v), el("span", "", k)); g.append(c); });
+  const d = new Map();
+  rows.slice().reverse().forEach(o => { const k = o["時間"].slice(0,5), x = d.get(k) || [0, 0]; x[0]++; x[1] += Number(o["金額"]) || 0; d.set(k, x); });
+  panel(box, "每日營業額（近 14 天）", [...d].slice(-14).map(([k, x]) => [k, x[1], "$" + N(x[1]) + "／" + x[0] + "單"]));
+  const pm = {}, cm = {};
+  rows.forEach(o => {
+    String(o["品項"]).split("\n").forEach(l => { const m = l.match(/^(.*?)\s*x(\d+)/); if (m) pm[m[1]] = (pm[m[1]] || 0) + Number(m[2]); });
+    const n = o["LINE名稱"] || o["姓名"]; cm[n] = (cm[n] || 0) + (Number(o["金額"]) || 0);
+  });
+  const top = (m, f) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => [k, v, f(v)]);
+  panel(box, "熱銷商品（件數）", top(pm, v => v + " 件"));
+  panel(box, "客戶消費排行", top(cm, v => "$" + N(v)));
 }
 $("go").onclick = async () => {
   if (!apiUrl){ apiUrl = $("api").value.trim(); try{ localStorage.setItem("api", apiUrl); }catch(e){} }
