@@ -275,8 +275,12 @@ $("checkout").onclick = async () => {
       await liff.sendMessages([{type:"text", text}]); liff.closeWindow(); return;
     }
   }catch(e){ console.error(e); }
-  closeModal();
-  window.open("https://line.me/R/oaMessage/" + OA_ID + "/?" + encodeURIComponent(text));
+ closeModal();
+  if (/Android|iPhone|iPad/i.test(navigator.userAgent)){
+    window.open("https://line.me/R/oaMessage/" + OA_ID + "/?" + encodeURIComponent(text));
+  } else {
+    alert("訂單已送出！編號：" + id + "\n請用手機 LINE 開啟下單頁以收到訂單通知。");
+  }
 };
 
 // 4) LINE：分享商品給好友
