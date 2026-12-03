@@ -41,9 +41,10 @@ button{cursor:pointer}
 <body>
 <div class="wrap">
   <div class="hd"><h1>訂單管理</h1><button class="chip" id="closeWin">✕ 關閉</button></div>
-  <div id="login" class="bar"><input id="" placeholder="Apps Script 網址（只需輸入一次）" hidden style="flex-basis:100%"><input id="key" type="password" placeholder="管理密碼"><button class="chip" id="go">登入</button></div>
+  <div id="login" class="bar"><input id="api" placeholder="Apps Script 網址（只需輸入一次）" hidden style="flex-basis:100%"><input id="key" type="password" placeholder="管理密碼"><button class="chip" id="go">登入</button></div>
   <div id="app" hidden>
     <div class="bar" id="chips"></div>
+    <div class="bar" id="cchips"></div>
     <div id="list"></div>
   </div>
   <div class="hint" id="msg"></div>
@@ -51,14 +52,14 @@ button{cursor:pointer}
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script>
 const ADMIN_LIFF_ID = "2012853924-Ltpi0bQm";   // 管理後台專用 LIFF ID（LINE Developers 建立，Endpoint 指向本頁）
-const API = "https://script.google.com/macros/s/AKfycbx0sQ2jcheLxONkdzm6By5W9tP9XU66ptxduLgOgUwF2FTIGNdLNFPE57thT_Mazswi/exec";   // 可留空：第一次開啟時在頁面上輸入網址即可，不必改程式
+const API = "https://script.google.com/macros/s/AKfycbxKtKkHO939jvKx8Jl4EfAMhKhMry6Nhx0VbvxUTUQbBunZWj34mauX74m28KXY-vrF/exec";   // 可留空：第一次開啟時在頁面上輸入網址即可，不必改程式
 </script>
 <script>
 let apiUrl = API || localStorage.getItem("api") || "";
 const $ = id => document.getElementById(id);
 const FIELDS = [["接單","待接單","已接單"],["繳費","未繳費","已繳費"],["出貨","未出貨","已出貨"]];
 const FILTERS = ["全部","待接單","未繳費","未出貨","已完成"];
-let key = sessionStorage.getItem("k") || "", orders = [], flt = "全部", tab = "訂單", per = "本月";
+let key = sessionStorage.getItem("k") || "", orders = [], lines = [], lineMap = {}, flt = "全部", cflt = "全部", tab = "訂單", per = "本月";
 
 async function call(body){
   const r = await fetch(apiUrl, {method:"POST", body: JSON.stringify({...body, key})});
@@ -70,11 +71,25 @@ async function load(){
     const r = await call({action:"list"});
     if (!r.ok){ $("msg").textContent = r.error === "auth" ? "密碼錯誤" : "讀取失敗"; return false; }
     orders = r.rows.reverse();
+    lines = r.lines || []; lineMap = {};
+    lines.forEach(l => (lineMap[l.id] = lineMap[l.id] || []).push(l));
     $("login").hidden = true; $("app").hidden = false; $("msg").textContent = "";
     chips(); render(); return true;
   }catch(e){ $("msg").textContent = "無法連線：" + e.message + "（請檢查網址）"; try{ localStorage.removeItem("api"); }catch(x){} apiUrl = API; if (!apiUrl) $("api").hidden = false; return false; }
 }
+function orderLines(o){
+  if (lineMap[o["訂單編號"]]) return lineMap[o["訂單編號"]];
+  return String(o["品項"]).split("\n").map(l => { const m = l.match(/^(.*?)\s*x(\d+)\s*(.*)$/); return m ? {cat:"未分類", name:m[1], qty:Number(m[2]), price:Number(String(m[3]).replace(/[^\d.]/g, "")) || 0} : null; }).filter(Boolean);
+}
 function chips(){
+  const cb = $("cchips"); cb.innerHTML = "";
+  const cats = [...new Set(orders.flatMap(o => orderLines(o).map(l => l.cat || "未分類")))];
+  if (cats.length > 1) ["全部", ...cats].forEach(c => {
+    const b = document.createElement("button");
+    b.className = "chip"; b.textContent = c === "全部" ? "全部分類" : c; b.setAttribute("aria-pressed", tab === "訂單" && c === cflt);
+    b.onclick = () => { cflt = c; tab = "訂單"; chips(); render(); };
+    cb.append(b);
+  });
   const box = $("chips"); box.innerHTML = "";
   FILTERS.forEach(f => {
     const b = document.createElement("button");
@@ -89,6 +104,7 @@ function chips(){
   r.className = "chip"; r.textContent = "重新整理"; r.onclick = load; box.append(r);
 }
 function pass(o){
+  if (cflt !== "全部" && !orderLines(o).some(l => (l.cat || "未分類") === cflt)) return false;
   if (flt === "待接單") return o["接單"] === "待接單";
   if (flt === "未繳費") return o["繳費"] === "未繳費";
   if (flt === "未出貨") return o["出貨"] === "未出貨";
@@ -128,7 +144,7 @@ function render(){
     // 估價單：產生（或取回）此訂單專屬的估價單分頁，並提供開啟／PDF 連結
     const st = d.querySelector(".st");
     const links = q => {
-      [["開啟估價單 ↗", q.url], ["PDF", q.pdf]].forEach(([t, u]) => { const x = document.createElement("a"); x.href = u; x.target = "_blank"; x.rel = "noopener"; x.textContent = t; st.append(x); });
+      [["開啟估價單 ↗" + (q.no ? "（" + q.no + "）" : ""), q.url], ["PDF" + (q.drive ? "（雲端）" : ""), q.drive || q.pdf]].forEach(([t, u]) => { const x = document.createElement("a"); x.href = u; x.target = "_blank"; x.rel = "noopener"; x.textContent = t; st.append(x); });
     };
     if (o._q) links(o._q);
     else {
@@ -179,6 +195,9 @@ function stats(box){
     const n = o["LINE名稱"] || o["姓名"]; cm[n] = (cm[n] || 0) + (Number(o["金額"]) || 0);
   });
   const top = (m, f) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => [k, v, f(v)]);
+  const sm = {}, sc = {};
+  rows.forEach(o => orderLines(o).forEach(l => { const c = l.cat || "未分類"; sm[c] = (sm[c] || 0) + l.qty * l.price; sc[c] = (sc[c] || 0) + l.qty; }));
+  panel(box, "分類銷售（未稅金額）", Object.entries(sm).sort((x, y) => y[1] - x[1]).map(([k, v]) => [k, v, "$" + N(v) + "／" + sc[k] + " 件"]));
   panel(box, "熱銷商品（件數）", top(pm, v => v + " 件"));
   panel(box, "客戶消費排行", top(cm, v => "$" + N(v)));
 }
