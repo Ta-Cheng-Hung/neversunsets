@@ -91,11 +91,10 @@ main{padding-bottom:80px}
       <h2>購物車</h2>
       <div id="cartList"></div>
       <div class="fld">
-        <input id="fOwner" placeholder="業主（必填）"><input id="fTax" inputmode="numeric" maxlength="8" placeholder="統編（選填）">
-        <input id="fEvent" style="flex-basis:100%" placeholder="交貨/活動名稱（必填）">
-        <input id="fPlace" style="flex-basis:100%" placeholder="交貨/活動地點（必填）">
+        <input id="fOwner" placeholder="公司行號（必填）"><input id="fTax" inputmode="numeric" maxlength="8" placeholder="統編（選填）">
+        <input id="fPlace" style="flex-basis:100%" placeholder="交貨/活動地址（必填）">
         <input id="fName" placeholder="聯絡人（必填）"><input id="fTel" type="tel" placeholder="聯絡電話（必填）">
-        <label class="lb" for="fDate">交貨/活動日期（必填）</label><input id="fDate" type="date" style="flex-basis:100%">
+        <label class="lb" for="fDate">下單日期（必填）</label><input id="fDate" type="date" style="flex-basis:100%">
       </div>
       <div class="sum"><span>合計</span><span id="cartSum"></span></div>
       <div class="row">
@@ -197,7 +196,7 @@ function closeModal(){
 }
 $("closeBtn").onclick = closeModal;
 $("modal").onclick = e => { if(e.target === $("modal")) closeModal(); };   // 點背景關閉
-document.addEventListener("keydown", e => { if(e.key === "Escape") closeModal(); }); // ESC 關閉
+document.addListener("keydown", e => { if(e.key === "Escape") closeModal(); }); // ESC 關閉
 
 // 「關閉視窗」：在 LINE 內開啟時關閉整個 LIFF 視窗，否則只關商品視窗
 $("closeWin").onclick = () => {
@@ -268,8 +267,8 @@ $("cartModal").onclick = e => { if(e.target === $("cartModal")) closeModal(); };
 $("checkout").onclick = async () => {
   if (!cart.length) return;
   const v = id => $(id).value.trim();
-  const owner = v("fOwner"), tax = v("fTax"), event = v("fEvent"), place = v("fPlace"), nm = v("fName"), tel = v("fTel"), date = $("fDate").value;
-  if (!owner || !event || !place || !nm || !tel || !date){ alert("請填寫業主、交貨/活動名稱、地點、聯絡人、聯絡電話與日期（統編可不填）"); return; }
+  const owner = v("fOwner"), tax = v("fTax"), place = v("fPlace"), nm = v("fName"), tel = v("fTel"), date = $("fDate").value;
+  if (!owner || !place || !nm || !tel || !date){ alert("請填寫業主、交貨地址、聯絡人、聯絡電話與日期（統編可不填）"); return; }
   if (tax && !/^\d{8}$/.test(tax)){ alert("統編需為 8 碼數字"); return; }
   const items = cart.map(c => `${c.name} x${c.qty}　${c.price}`).join("\n");
   const lines = cart.map(c => ({category: c.category || "", name: c.name, unit: c.unit || "", qty: c.qty, price: num(c.price)}));
@@ -277,12 +276,12 @@ $("checkout").onclick = async () => {
   let id = "";
   try{
     if (ORDER_API){
-      const r = await (await fetch(ORDER_API, {method:"POST", body: JSON.stringify({action:"order", lineName, userId: lineUserId, owner, taxId: tax, event, name:nm, phone:tel, address:place, date, items, lines, total: total()})})).json();
+      const r = await (await fetch(ORDER_API, {method:"POST", body: JSON.stringify({action:"order", lineName, userId: lineUserId, owner, taxId: tax,  name:nm, phone:tel, address:place, date, items, lines, total: total()})})).json();
       if (!r.ok) throw new Error("order failed");
       id = r.id;
     }
   }catch(e){ console.error(e); alert("訂單送出失敗，請稍後再試"); btn.disabled = false; return; }
-  const text = "【訂單】" + (id ? " " + id : "") + "\nLINE 名稱：" + (lineName || "（未取得）") + "\n業主：" + owner + (tax ? "\n統編：" + tax : "") + "\n交貨/活動名稱：" + event + "\n交貨/活動地點：" + place + "\n聯絡人：" + nm + "　聯絡電話：" + tel + "\n日期：" + date + "\n" + items + "\n合計：NT$ " + total();
+  const text = "【訂單】" + (id ? " " + id : "") + "\nLINE 名稱：" + (lineName || "（未取得）") + "\n公司行號：" + owner + (tax ? "\n統編：" + tax : "") +  "\n交貨/活動地址：" + place + "\n聯絡人：" + nm + "　聯絡電話：" + tel + "\n日期：" + date + "\n" + items + "\n合計：NT$ " + total();
   saveProfile();
   cart = []; saveCart(); btn.disabled = false;
   try{
