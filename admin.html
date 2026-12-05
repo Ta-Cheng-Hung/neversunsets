@@ -29,6 +29,7 @@ button{cursor:pointer}
 .st button.done{background:var(--ok);border-color:var(--ok);color:#fff}
 .st a{flex:1;min-width:90px;padding:9px;border-radius:8px;border:1px solid var(--brand);color:var(--brand);text-align:center;text-decoration:none}
 .hint{color:var(--sub);padding:20px 0;text-align:center}
+#msg.err{color:#d33;font-weight:700;white-space:pre-line;word-break:break-all}
 .kpi{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px;margin-bottom:12px}
 .k{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
 .k b{display:block;font-size:1.2rem;color:var(--brand)}.k span{font-size:.8rem;color:var(--sub)}
@@ -41,7 +42,7 @@ button{cursor:pointer}
 <body>
 <div class="wrap">
   <div class="hd"><h1>訂單管理</h1><button class="chip" id="closeWin">✕ 關閉</button></div>
-  <div id="login" class="bar"><input id="" placeholder="Apps Script 網址（只需輸入一次）" hidden style="flex-basis:100%"><input id="key" type="password" placeholder="管理密碼"><button class="chip" id="go">登入</button></div>
+  <div id="login" class="bar"><input id="api" placeholder="Apps Script 網址（只需輸入一次）" hidden style="flex-basis:100%"><input id="key" type="password" placeholder="管理密碼"><button class="chip" id="go">登入</button></div>
   <div id="app" hidden>
     <div class="bar" id="chips"></div>
     <div class="bar" id="cchips"></div>
@@ -52,10 +53,10 @@ button{cursor:pointer}
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script>
 const ADMIN_LIFF_ID = "2012853924-Ltpi0bQm";   // 管理後台專用 LIFF ID（LINE Developers 建立，Endpoint 指向本頁）
-const  = "https://script.google.com/macros/s/AKfycbyLa7qox7La1U7aY5fRJeUhIcwE6lBgoyEwsLTfYPDMAUcNwASRuGbQzsoDFzUlU2e8/exec";   // 可留空：第一次開啟時在頁面上輸入網址即可，不必改程式
+const API = "https://script.google.com/macros/s/AKfycbyLa7qox7La1U7aY5fRJeUhIcwE6lBgoyEwsLTfYPDMAUcNwASRuGbQzsoDFzUlU2e8/exec";   // ← 只換引號裡的網址，前面的 const API 不要刪
 </script>
 <script>
-let Url =  || localStorage.getItem("") || "";
+let apiUrl = API || localStorage.getItem("api") || "";
 const $ = id => document.getElementById(id);
 const FIELDS = [["接單","待接單","已接單"],["繳費","未繳費","已繳費"],["出貨","未出貨","已出貨"]];
 const FILTERS = ["全部","待接單","未繳費","未出貨","已完成"];
@@ -63,19 +64,22 @@ let key = sessionStorage.getItem("k") || "", orders = [], lines = [], lineMap = 
 
 async function call(body){
   const r = await fetch(apiUrl, {method:"POST", body: JSON.stringify({...body, key})});
-  return r.json();
+  const t = await r.text();
+  try{ return JSON.parse(t); }
+  catch(e){ throw new Error("伺服器回傳的不是資料（Apps Script 可能需要重新授權，或尚未部署成新版本）：" + t.replace(/<[^>]*>/g, " ").trim().slice(0, 120)); }
 }
 async function load(){
   $("msg").textContent = "載入中…";
   try{
     const r = await call({action:"list"});
-    if (!r.ok){ $("msg").textContent = r.error === "auth" ? "密碼錯誤" : "讀取失敗"; return false; }
+    if (!r.ok){ $("msg").className = "hint err"; $("msg").textContent = r.error === "auth" ? "密碼錯誤" : "讀取失敗：" + (r.error || "未知錯誤"); return false; }
+    $("msg").className = "hint";
     orders = r.rows.reverse();
     lines = r.lines || []; lineMap = {};
     lines.forEach(l => (lineMap[l.id] = lineMap[l.id] || []).push(l));
     $("login").hidden = true; $("app").hidden = false; $("msg").textContent = "";
     chips(); render(); return true;
-  }catch(e){ $("msg").textContent = "無法連線：" + e.message + "（請檢查網址）"; try{ localStorage.removeItem("api"); }catch(x){} apiUrl = API; if (!apiUrl) $("api").hidden = false; return false; }
+  }catch(e){ $("msg").className = "hint err"; $("msg").textContent = "無法連線：" + e.message; try{ localStorage.removeItem("api"); }catch(x){} apiUrl = API; if (!apiUrl) $("api").hidden = false; return false; }
 }
 function orderLines(o){
   if (lineMap[o["訂單編號"]]) return lineMap[o["訂單編號"]];
@@ -154,7 +158,7 @@ function render(){
         try{
           const r = await call({action:"quote", id:o["訂單編號"]});
           if (!r.ok) throw new Error(r.error || "quote");
-          o._q = r; qb.remove(); links(r);
+          o._q = r; qb.remove(); links(r); if (r.warn && r.warn.length) alert("⚠️ " + r.warn.join("\n⚠️ "));
         }catch(e){ alert("估價單產生失敗：" + e.message); qb.disabled = false; qb.textContent = "📄 估價單"; }
       };
       st.append(qb);
